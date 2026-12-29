@@ -1,14 +1,20 @@
 package edu.sst.homerepairservicehub.service;
 
 import edu.sst.homerepairservicehub.dto.CustomerProfileCreateRequest;
+import edu.sst.homerepairservicehub.dto.CustomerProfilePageResponse;
 import edu.sst.homerepairservicehub.dto.CustomerProfilePatchRequest;
 import edu.sst.homerepairservicehub.dto.CustomerProfileReplaceRequest;
 import edu.sst.homerepairservicehub.dto.CustomerProfileResponse;
 import edu.sst.homerepairservicehub.entity.CustomerProfile;
-import edu.sst.homerepairservicehub.exception.ConflictException;
+import edu.sst.homerepairservicehub.exception.CustomerProfileNotFoundException;
+import edu.sst.homerepairservicehub.exception.DuplicateCustomerProfileEmailException;
 import edu.sst.homerepairservicehub.exception.InvalidRequestException;
-import edu.sst.homerepairservicehub.exception.ResourceNotFoundException;
 import edu.sst.homerepairservicehub.repository.CustomerProfileRepository;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,14 +32,15 @@ public class CustomerProfileService {
     public CustomerProfileResponse create(CustomerProfileCreateRequest request) {
         String email = normalizeEmail(request.email());
         ensureEmailAvailable(email, null);
-        CustomerProfile profile = new CustomerProfile(request.name().trim(), email,
-                request.description().trim(), TagRules.clean(request.areaTags()));
-        return toResponse(repository.save(profile));
+        CustomerProfile profile = new CustomerProfile(
+                requiredText(request.name(), "name", 2, 100), email,
+                requiredText(request.description(), "description", 5, 1000), TagRules.clean(request.areaTags(), "areaTags"));
+        return save(profile);
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerProfileResponse> findAll() {
-        return repository.findAll().stream().map(this::toResponse).toList();
+    public CustomerProfilePageResponse findAll(int page, int size) {
+        return toPage(repository.findAll(pageable(page, size)));
     }
 
     @Transactional(readOnly = true)
@@ -44,41 +51,56 @@ public class CustomerProfileService {
         CustomerProfile profile = requireProfile(id);
         String email = normalizeEmail(request.email());
         ensureEmailAvailable(email, id);
-        profile.setName(request.name().trim());
+        profile.setName(requiredText(request.name(), "name", 2, 100));
         profile.setEmail(email);
-        profile.setDescription(request.description().trim());
-        profile.setAreaTags(TagRules.clean(request.areaTags()));
-        return toResponse(repository.save(profile));
+        profile.setDescription(requiredText(request.description(), "description", 5, 1000));
+        profile.setAreaTags(TagRules.clean(request.areaTags(), "areaTags"));
+        return save(profile);
     }
 
     @Transactional
     public CustomerProfileResponse patch(Long id, CustomerProfilePatchRequest request) {
         CustomerProfile profile = requireProfile(id);
-        if (request.name() != null) profile.setName(requireText(request.name(), "name"));
-        if (request.email() != null) {
-            String email = normalizeEmail(request.email());
+        if (request.hasName()) profile.setName(requiredText(request.getName(), "name", 2, 100));
+        if (request.hasEmail()) {
+            String email = normalizeEmail(request.getEmail());
             ensureEmailAvailable(email, id);
             profile.setEmail(email);
         }
-        if (request.description() != null) profile.setDescription(requireText(request.description(), "description"));
-        if (request.areaTags() != null) profile.setAreaTags(TagRules.clean(request.areaTags()));
-        return toResponse(repository.save(profile));
+        if (request.hasDescription()) {
+            profile.setDescription(requiredText(request.getDescription(), "description", 5, 1000));
+        }
+        if (request.hasAreaTags()) profile.setAreaTags(TagRules.clean(request.getAreaTags(), "areaTags"));
+        return save(profile);
     }
 
     @Transactional(readOnly = true)
-    public List<CustomerProfileResponse> searchByTag(String tag) {
-        return repository.findDistinctByTag(TagRules.searchValue(tag)).stream().map(this::toResponse).toList();
+    public CustomerProfilePageResponse searchByTag(String tag, int page, int size) {
+        return toPage(repository.findDistinctByTag(TagRules.searchValue(tag), pageable(page, size)));
     }
 
     public CustomerProfile requireProfile(Long id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Customer profile " + id + " was not found."));
+        return repository.findById(id).orElseThrow(() -> new CustomerProfileNotFoundException(id));
+    }
+
+    private CustomerProfileResponse save(CustomerProfile profile) {
+        try {
+            return toResponse(repository.saveAndFlush(profile));
+        } catch (DataIntegrityViolationException exception) {
+            throw new DuplicateCustomerProfileEmailException(profile.getEmail());
+        }
     }
 
     private void ensureEmailAvailable(String email, Long currentId) {
         repository.findByEmailIgnoreCase(email).ifPresent(existing -> {
-            if (!existing.getId().equals(currentId)) throw new ConflictException("Contact email is already in use.");
+            if (!existing.getId().equals(currentId)) throw new DuplicateCustomerProfileEmailException(email);
         });
+    }
+
+    private CustomerProfilePageResponse toPage(Page<CustomerProfile> page) {
+        List<CustomerProfileResponse> content = page.getContent().stream().map(this::toResponse).toList();
+        return new CustomerProfilePageResponse(content, page.getNumber(), page.getSize(), page.getTotalElements(),
+                page.getTotalPages(), page.isFirst(), page.isLast());
     }
 
     private CustomerProfileResponse toResponse(CustomerProfile profile) {
@@ -87,13 +109,25 @@ public class CustomerProfileService {
     }
 
     private String normalizeEmail(String email) {
-        String normalized = email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
-        if (normalized.isBlank()) throw new InvalidRequestException("Email must not be blank.");
+        if (email == null) throw new InvalidRequestException("email", "email is required and cannot be null.");
+        String normalized = email.trim().toLowerCase(Locale.ROOT);
+        if (normalized.length() > 254 || !normalized.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            throw new InvalidRequestException("email", "email must be a valid email address of at most 254 characters.");
+        }
         return normalized;
     }
 
-    private String requireText(String value, String field) {
-        if (value.isBlank()) throw new InvalidRequestException(field + " must not be blank.");
-        return value.trim();
+    private String requiredText(String value, String field, int min, int max) {
+        if (value == null) throw new InvalidRequestException(field, field + " is required and cannot be null.");
+        String cleaned = value.trim();
+        if (cleaned.length() < min || cleaned.length() > max) {
+            throw new InvalidRequestException(field,
+                    field + " must contain " + min + " to " + max + " characters after trimming.");
+        }
+        return cleaned;
+    }
+
+    private Pageable pageable(int page, int size) {
+        return PageRequest.of(page, size, Sort.by(Sort.Direction.ASC, "id"));
     }
 }

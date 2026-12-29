@@ -1,64 +1,56 @@
 # Home Repair Service Hub
 
-Lab 02 Spring Boot REST API for customer profiles and repair requests. The API uses Java 17, PostgreSQL, Spring Data JPA, a service layer, and request/response DTOs. Entities stay inside the persistence/service layers and are never returned from controllers.
+Lab 03 extends the Lab 02 Spring Boot API for customer profiles and repair requests. It uses Java 17, PostgreSQL, Spring Data JPA, DTOs, validation, database pagination, and centralized error handling.
 
-## Requirements
+## Requirements and startup
 
 - Java 17
 - PostgreSQL
 - Maven Wrapper (included)
 
-## Database and startup
-
-Create a PostgreSQL database named `homerepairhub`, or set `SPRING_DATASOURCE_URL` to another database. Configure the database user and password in the current PowerShell session:
+Create a PostgreSQL database named `homerepairhub`, then configure credentials in PowerShell:
 
 ```powershell
 $env:DB_USERNAME = "postgres"
 $env:DB_PASSWORD = "your_local_password"
-```
-
-Then run the app from this folder:
-
-```powershell
 ./mvnw.cmd spring-boot:run
 ```
 
-The API listens on port 8080 by default. `SPRING_DATASOURCE_URL` and `PORT` can override the JDBC URL and port. Hibernate updates the local schema on startup. Do not put database credentials in source control.
+The service listens on port 8080. Set `SPRING_DATASOURCE_URL` and `PORT` to override the defaults. Hibernate updates the schema on startup. Keep database credentials out of source control.
 
-## Data model and update decisions
+## Validation rules
 
-- A `CustomerProfile` has a generated ID, name, unique contact email, general service area description, and area tags.
-- A `RepairRequest` has a generated ID, title, problem description, repair category tags, and a required `owner` relationship to an existing profile. One profile can own many requests.
-- Tags are stored in relational collection tables. Search compares one complete tag case-insensitively and returns each matching record once.
-- Emails are trimmed and stored in lowercase, so case-only variants conflict. A duplicate email returns 409.
-- PUT replaces all editable values and requires the complete body. PATCH changes only non-null values. In PATCH, explicit `null` is treated like omission; use an empty tag array `[]` to clear tags. Required text fields cannot be cleared.
-- Profile and listing responses are DTOs. Listing responses include `ownerId` and `ownerName`.
+Create and PUT require all editable values. Name/title must contain 2–100 characters after trimming. Description must contain 5–1000 characters after trimming. Email must be valid and no longer than 254 characters. Tags are required arrays with at most 10 entries; each tag must contain 1–40 nonblank characters after trimming. Owner IDs are positive integers and must identify an existing profile.
 
-## API routes
+PATCH validates supplied values, preserves omitted fields, rejects explicit `null` for any supplied detail, accepts `[]` to clear tags, and accepts `{}` as a no-op. Invalid bodies, IDs, tags, page values, and sizes return 400 before any changes are saved. Emails are normalized to lowercase and have a database unique constraint, so case-only duplicates return 409.
 
-All routes below are exact paths (there is no `/api/v1` prefix).
+## Routes
 
-| Method | Path | Controller method | Result |
+| Method | Path | Method name | Response |
 | --- | --- | --- | --- |
-| POST | `/api/profiles` | `create` | Create profile, 201 |
-| GET | `/api/profiles` | `findAll` | List profiles, 200 |
-| GET | `/api/profiles/{id}` | `findById` | Get profile, 200 |
-| PUT | `/api/profiles/{id}` | `replace` | Replace profile, 200 |
-| PATCH | `/api/profiles/{id}` | `patch` | Partially update profile, 200 |
-| GET | `/api/profiles/search?tag=north-district` | `searchByTag` | Case-insensitive exact tag search, 200 |
-| POST | `/api/listings` | `create` | Create repair request, 201 |
-| GET | `/api/listings` | `findAll` | List requests, 200 |
-| GET | `/api/listings/{id}` | `findById` | Get request, 200 |
-| PUT | `/api/listings/{id}` | `replace` | Replace request, 200 |
-| PATCH | `/api/listings/{id}` | `patch` | Partially update request, 200 |
-| GET | `/api/listings/search?tag=plumbing` | `searchByTag` | Case-insensitive exact tag search, 200 |
-| GET | `/api/listings/by-owner/{ownerId}` | `findByOwnerId` | Requests for an existing profile, 200 |
+| POST | `/api/profiles` | `create` | `CustomerProfileResponse`, 201 |
+| GET | `/api/profiles` | `findAll` | `CustomerProfilePageResponse`, 200 |
+| GET | `/api/profiles/{id}` | `findById` | `CustomerProfileResponse`, 200 |
+| PUT | `/api/profiles/{id}` | `replace` | `CustomerProfileResponse`, 200 |
+| PATCH | `/api/profiles/{id}` | `patch` | `CustomerProfileResponse`, 200 |
+| GET | `/api/profiles/search?tag=plumbing` | `searchByTag` | `CustomerProfilePageResponse`, 200 |
+| POST | `/api/listings` | `create` | `RepairRequestResponse`, 201 |
+| GET | `/api/listings` | `findAll` | `RepairRequestPageResponse`, 200 |
+| GET | `/api/listings/{id}` | `findById` | `RepairRequestResponse`, 200 |
+| PUT | `/api/listings/{id}` | `replace` | `RepairRequestResponse`, 200 |
+| PATCH | `/api/listings/{id}` | `patch` | `RepairRequestResponse`, 200 |
+| GET | `/api/listings/search?tag=plumbing` | `searchByTag` | `RepairRequestPageResponse`, 200 |
+| GET | `/api/listings/by-owner/{ownerId}` | `findByOwnerId` | `RepairRequestPageResponse`, 200 |
 
-An empty list or search result is `200 []`. Invalid request data is 400, a missing profile/request/owner is 404, and a duplicate email is 409. Errors use a JSON body with `timestamp`, `status`, `error`, `message`, and `path`.
+All five collection routes accept `page` (default 0, minimum 0) and `size` (default 10, range 1–100). Results are filtered in PostgreSQL, sorted by generated ID ascending, then mapped to page DTOs. Search matches one complete tag case-insensitively. Out-of-range pages have empty `content` and retain the correct totals. With no matches, `totalPages` is 0 and both `first` and `last` are true.
 
-### Example request bodies
+Page response JSON uses `content`, `page`, `size`, `totalElements`, `totalPages`, `first`, and `last`. Profile and listing content remains the Lab 02 response DTO shape. Listing responses include the owner ID and name.
 
-Create a profile:
+## Errors
+
+`GlobalExceptionHandler` returns `{ "status", "message", "path", "errors" }`. Validation responses include an `errors` object mapping field or parameter names to messages. Not-found errors are 404, duplicate profile emails are 409, invalid requests are 400, and unexpected failures return a safe 500 message while the cause is logged server-side. Framework HTTP statuses such as 405 and 415 are preserved.
+
+## Example bodies
 
 ```json
 {
@@ -69,8 +61,6 @@ Create a profile:
 }
 ```
 
-Create a listing for the returned profile ID:
-
 ```json
 {
   "title": "Leaking kitchen tap",
@@ -80,24 +70,24 @@ Create a listing for the returned profile ID:
 }
 ```
 
-Use [`requests.http`](requests.http) for create, list, get, replace, patch, search, owner lookup, and error checks. Set the database credentials first, then run the requests in order. The REST Client response references carry the generated profile and request IDs into later requests.
+Use [`requests.http`](requests.http) with VS Code REST Client for valid Lab 02 flows, pagination, empty/out-of-range results, malformed input, invalid POST/PUT/PATCH, missing IDs/owners, duplicate email, and mixed-case tag searches. The integration tests also simulate an unexpected failure to verify the 500 response.
 
-## Verification checklist
+## Verification
 
-- Create Sam Patel and the leaking kitchen tap listing; confirm 201 responses and generated IDs.
-- List and retrieve both resources; confirm response DTO fields and the listing owner details.
-- PUT each resource, then PATCH one field; verify the other fields remain unchanged. Try an empty tag array to clear tags.
-- Search with mixed-case `NORTH-DISTRICT` and `PLUMBING`, plus a tag with no matches.
-- List requests for the existing profile and an unknown profile.
-- Check malformed/invalid input (400), unknown IDs (404), unknown owner (404), and duplicate email (409).
-- Restart the application and confirm the records remain in PostgreSQL.
+Run the full MockMvc API suite against an isolated in-memory H2 database:
 
-Build/package with:
+```powershell
+./mvnw.cmd test
+```
+
+Package the application with:
 
 ```powershell
 ./mvnw.cmd package
 ```
 
+The tests cover all five paginated routes, totals, empty and out-of-range pages, search, owner filtering, validation and persistence behavior, duplicate email, malformed requests, missing resources, and the safe 500 handler.
+
 ## Submission
 
-Push the final code and this README to the GitHub repository used for the lab. Submit the repository URL and the full hash of the commit you want graded through the course form. Confirm the instructor can access the repository.
+Push the final code and this README to the lab GitHub repository. Submit the repository URL and the full hash of the pushed commit using the Lab 03 submission form. Confirm that the instructor can access the repository.

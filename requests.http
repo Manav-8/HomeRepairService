@@ -1,6 +1,6 @@
 @baseUrl = http://localhost:8080
 
-### Create Sam Patel's profile (201)
+### Create profile (201)
 # @name createProfile
 POST {{baseUrl}}/api/profiles
 Content-Type: application/json
@@ -12,63 +12,19 @@ Content-Type: application/json
   "areaTags": ["north-district"]
 }
 
-### List profiles (200)
-GET {{baseUrl}}/api/profiles
-
-### Get the created profile (200)
-GET {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
-
-### Replace all editable profile fields (200)
-PUT {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+### Create a second profile for multiple page checks (201)
+# @name createSecondProfile
+POST {{baseUrl}}/api/profiles
 Content-Type: application/json
 
 {
-  "name": "Sam Patel",
-  "email": "sam@example.test",
-  "description": "Customer in North District, near the park",
+  "name": "Mia Shah",
+  "email": "mia@example.test",
+  "description": "Customer in Central District",
   "areaTags": ["north-district", "central"]
 }
 
-### Patch one profile field; name, email, and tags should remain (200)
-PATCH {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
-Content-Type: application/json
-
-{
-  "description": "Customer in North District, near the park entrance"
-}
-
-### Search profile tags (matches despite case)
-GET {{baseUrl}}/api/profiles/search?tag=NORTH-DISTRICT
-
-### Search a tag with no matches (200 [])
-GET {{baseUrl}}/api/profiles/search?tag=remote-island
-
-### Duplicate email (409)
-POST {{baseUrl}}/api/profiles
-Content-Type: application/json
-
-{
-  "name": "Another Customer",
-  "email": "SAM@EXAMPLE.TEST",
-  "description": "Another fictional customer",
-  "areaTags": []
-}
-
-### Invalid profile input (400)
-POST {{baseUrl}}/api/profiles
-Content-Type: application/json
-
-{
-  "name": "",
-  "email": "not-an-email",
-  "description": "",
-  "areaTags": []
-}
-
-### Missing profile (404)
-GET {{baseUrl}}/api/profiles/999999
-
-### Create the sample leaking kitchen tap request (201)
+### Create plumbing listing (201)
 # @name createListing
 POST {{baseUrl}}/api/listings
 Content-Type: application/json
@@ -80,13 +36,47 @@ Content-Type: application/json
   "ownerId": {{createProfile.response.body.$.id}}
 }
 
-### List requests (200)
-GET {{baseUrl}}/api/listings
+### Create another listing for page checks (201)
+# @name createSecondListing
+POST {{baseUrl}}/api/listings
+Content-Type: application/json
 
-### Get the created request (200)
+{
+  "title": "Loose cabinet hinge",
+  "description": "Kitchen cabinet door is loose",
+  "repairCategoryTags": ["carpentry"],
+  "ownerId": {{createProfile.response.body.$.id}}
+}
+
+### Existing single-record endpoints
+GET {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+
+### Replace profile (200)
+PUT {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "name": "Sam Patel",
+  "email": "sam@example.test",
+  "description": "Customer in North District near the park",
+  "areaTags": ["north-district", "central"]
+}
+
+### Patch profile (200)
+PATCH {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{ "description": "Customer in North District near the park entrance" }
+
+### Empty patch is a valid no-op (200)
+PATCH {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{}
+
+### Listing read, replace, and patch
 GET {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
 
-### Replace all editable request fields (200)
 PUT {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
 Content-Type: application/json
 
@@ -97,47 +87,80 @@ Content-Type: application/json
   "ownerId": {{createProfile.response.body.$.id}}
 }
 
-### Patch one request field; tags and owner should remain (200)
 PATCH {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
 Content-Type: application/json
 
-{
-  "description": "Kitchen tap leaks around the base after every use"
-}
+{ "repairCategoryTags": [] }
 
-### Search request tags (matches despite case)
-GET {{baseUrl}}/api/listings/search?tag=PLUMBING
+### All five paginated collection endpoints
+GET {{baseUrl}}/api/profiles?page=0&size=1
 
-### Search a tag with no matches (200 [])
-GET {{baseUrl}}/api/listings/search?tag=electrical
+GET {{baseUrl}}/api/profiles/search?tag=NORTH-DISTRICT&page=0&size=1
 
-### Find requests through their owner (200)
-GET {{baseUrl}}/api/listings/by-owner/{{createProfile.response.body.$.id}}
+GET {{baseUrl}}/api/listings?page=0&size=1
 
-### Unknown owner lookup (404)
+GET {{baseUrl}}/api/listings/search?tag=PLUMBING&page=0&size=1
+
+GET {{baseUrl}}/api/listings/by-owner/{{createProfile.response.body.$.id}}?page=0&size=1
+
+### Empty and out-of-range pages
+GET {{baseUrl}}/api/profiles/search?tag=no-such-tag&page=0&size=10
+
+### Missing required search tag (400)
+GET {{baseUrl}}/api/profiles/search
+
+GET {{baseUrl}}/api/listings?page=999&size=1
+
+### Invalid POST / PUT / PATCH bodies (400)
+POST {{baseUrl}}/api/profiles
+Content-Type: application/json
+
+{ "name": "S", "email": "invalid", "description": "tiny", "areaTags": [" "] }
+
+PUT {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{ "name": "S", "email": "sam@example.test", "description": "valid description", "areaTags": [] }
+
+PATCH {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{ "name": null }
+
+PATCH {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
+Content-Type: application/json
+
+{ "ownerId": null }
+
+### Invalid ID and pagination values (400)
+GET {{baseUrl}}/api/profiles/0
+
+GET {{baseUrl}}/api/listings/by-owner/-2
+
+GET {{baseUrl}}/api/listings?page=-1
+
+GET {{baseUrl}}/api/profiles?size=101
+
+GET {{baseUrl}}/api/profiles?size=not-a-number
+
+### Missing resources / owner (404)
+GET {{baseUrl}}/api/profiles/999999
+
+GET {{baseUrl}}/api/listings/999999
+
 GET {{baseUrl}}/api/listings/by-owner/999999
 
-### Unknown owner when creating a request (404)
-POST {{baseUrl}}/api/listings
+### Duplicate email, including case-only variant (409)
+POST {{baseUrl}}/api/profiles
 Content-Type: application/json
 
-{
-  "title": "Unknown owner example",
-  "description": "This must be rejected because the owner does not exist",
-  "repairCategoryTags": ["plumbing"],
-  "ownerId": 999999
-}
+{ "name": "Another Customer", "email": "SAM@EXAMPLE.TEST", "description": "Another valid description", "areaTags": [] }
 
-### Invalid request input (400)
-POST {{baseUrl}}/api/listings
+### Malformed request body (400)
+POST {{baseUrl}}/api/profiles
 Content-Type: application/json
 
-{
-  "title": "",
-  "description": "",
-  "repairCategoryTags": [],
-  "ownerId": 0
-}
+{broken
 
-### Missing request (404)
-GET {{baseUrl}}/api/listings/999999
+### Framework 405 response status should be preserved
+DELETE {{baseUrl}}/api/profiles

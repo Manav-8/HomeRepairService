@@ -1,13 +1,20 @@
 package edu.sst.homerepairservicehub.controller;
 
 import edu.sst.homerepairservicehub.dto.RepairRequestCreateRequest;
+import edu.sst.homerepairservicehub.dto.RepairRequestPageResponse;
 import edu.sst.homerepairservicehub.dto.RepairRequestPatchRequest;
 import edu.sst.homerepairservicehub.dto.RepairRequestReplaceRequest;
 import edu.sst.homerepairservicehub.dto.RepairRequestResponse;
 import edu.sst.homerepairservicehub.service.RepairRequestService;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Positive;
+import edu.sst.homerepairservicehub.validation.TrimmedLength;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,8 +25,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-
+@Validated
 @RestController
 @RequestMapping("/api/listings")
 public class RepairRequestController {
@@ -33,32 +39,42 @@ public class RepairRequestController {
     }
 
     @GetMapping
-    public ResponseEntity<List<RepairRequestResponse>> findAll() { return ResponseEntity.ok(service.findAll()); }
+    public ResponseEntity<RepairRequestPageResponse> findAll(
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(service.findAll(page, size));
+    }
 
     @GetMapping("/{id}")
-    public ResponseEntity<RepairRequestResponse> findById(@PathVariable Long id) {
+    public ResponseEntity<RepairRequestResponse> findById(@PathVariable @Positive Long id) {
         return ResponseEntity.ok(service.findById(id));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<RepairRequestResponse> replace(@PathVariable Long id,
+    public ResponseEntity<RepairRequestResponse> replace(@PathVariable @Positive Long id,
             @Valid @RequestBody RepairRequestReplaceRequest request) {
         return ResponseEntity.ok(service.replace(id, request));
     }
 
     @PatchMapping("/{id}")
-    public ResponseEntity<RepairRequestResponse> patch(@PathVariable Long id,
+    public ResponseEntity<RepairRequestResponse> patch(@PathVariable @Positive Long id,
             @Valid @RequestBody RepairRequestPatchRequest request) {
         return ResponseEntity.ok(service.patch(id, request));
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<RepairRequestResponse>> searchByTag(@RequestParam String tag) {
-        return ResponseEntity.ok(service.searchByTag(tag));
+    public ResponseEntity<RepairRequestPageResponse> searchByTag(
+            @RequestParam @NotBlank @TrimmedLength(min = 1, max = 40) String tag,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(service.searchByTag(tag, page, size));
     }
 
     @GetMapping("/by-owner/{ownerId}")
-    public ResponseEntity<List<RepairRequestResponse>> findByOwnerId(@PathVariable Long ownerId) {
-        return ResponseEntity.ok(service.findByOwnerId(ownerId));
+    public ResponseEntity<RepairRequestPageResponse> findByOwnerId(
+            @PathVariable @Positive Long ownerId,
+            @RequestParam(defaultValue = "0") @Min(0) int page,
+            @RequestParam(defaultValue = "10") @Min(1) @Max(100) int size) {
+        return ResponseEntity.ok(service.findByOwnerId(ownerId, page, size));
     }
 }
