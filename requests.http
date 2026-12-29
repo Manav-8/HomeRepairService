@@ -1,0 +1,143 @@
+@baseUrl = http://localhost:8080
+
+### Create Sam Patel's profile (201)
+# @name createProfile
+POST {{baseUrl}}/api/profiles
+Content-Type: application/json
+
+{
+  "name": "Sam Patel",
+  "email": "sam@example.test",
+  "description": "Customer in North District",
+  "areaTags": ["north-district"]
+}
+
+### List profiles (200)
+GET {{baseUrl}}/api/profiles
+
+### Get the created profile (200)
+GET {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+
+### Replace all editable profile fields (200)
+PUT {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "name": "Sam Patel",
+  "email": "sam@example.test",
+  "description": "Customer in North District, near the park",
+  "areaTags": ["north-district", "central"]
+}
+
+### Patch one profile field; name, email, and tags should remain (200)
+PATCH {{baseUrl}}/api/profiles/{{createProfile.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "description": "Customer in North District, near the park entrance"
+}
+
+### Search profile tags (matches despite case)
+GET {{baseUrl}}/api/profiles/search?tag=NORTH-DISTRICT
+
+### Search a tag with no matches (200 [])
+GET {{baseUrl}}/api/profiles/search?tag=remote-island
+
+### Duplicate email (409)
+POST {{baseUrl}}/api/profiles
+Content-Type: application/json
+
+{
+  "name": "Another Customer",
+  "email": "SAM@EXAMPLE.TEST",
+  "description": "Another fictional customer",
+  "areaTags": []
+}
+
+### Invalid profile input (400)
+POST {{baseUrl}}/api/profiles
+Content-Type: application/json
+
+{
+  "name": "",
+  "email": "not-an-email",
+  "description": "",
+  "areaTags": []
+}
+
+### Missing profile (404)
+GET {{baseUrl}}/api/profiles/999999
+
+### Create the sample leaking kitchen tap request (201)
+# @name createListing
+POST {{baseUrl}}/api/listings
+Content-Type: application/json
+
+{
+  "title": "Leaking kitchen tap",
+  "description": "Kitchen tap leaks at the base",
+  "repairCategoryTags": ["plumbing"],
+  "ownerId": {{createProfile.response.body.$.id}}
+}
+
+### List requests (200)
+GET {{baseUrl}}/api/listings
+
+### Get the created request (200)
+GET {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
+
+### Replace all editable request fields (200)
+PUT {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "title": "Leaking kitchen tap",
+  "description": "Kitchen tap leaks around the base after use",
+  "repairCategoryTags": ["plumbing", "kitchen"],
+  "ownerId": {{createProfile.response.body.$.id}}
+}
+
+### Patch one request field; tags and owner should remain (200)
+PATCH {{baseUrl}}/api/listings/{{createListing.response.body.$.id}}
+Content-Type: application/json
+
+{
+  "description": "Kitchen tap leaks around the base after every use"
+}
+
+### Search request tags (matches despite case)
+GET {{baseUrl}}/api/listings/search?tag=PLUMBING
+
+### Search a tag with no matches (200 [])
+GET {{baseUrl}}/api/listings/search?tag=electrical
+
+### Find requests through their owner (200)
+GET {{baseUrl}}/api/listings/by-owner/{{createProfile.response.body.$.id}}
+
+### Unknown owner lookup (404)
+GET {{baseUrl}}/api/listings/by-owner/999999
+
+### Unknown owner when creating a request (404)
+POST {{baseUrl}}/api/listings
+Content-Type: application/json
+
+{
+  "title": "Unknown owner example",
+  "description": "This must be rejected because the owner does not exist",
+  "repairCategoryTags": ["plumbing"],
+  "ownerId": 999999
+}
+
+### Invalid request input (400)
+POST {{baseUrl}}/api/listings
+Content-Type: application/json
+
+{
+  "title": "",
+  "description": "",
+  "repairCategoryTags": [],
+  "ownerId": 0
+}
+
+### Missing request (404)
+GET {{baseUrl}}/api/listings/999999
